@@ -1,1 +1,22 @@
+from pyspark.sql import functions as F
+bronze_df = spark.read.table("workspace.default.e_commerce_customer_bronze")
 
+# 2. Apply Silver Rules
+silver_df = (
+    bronze_df
+    # Remove duplicate records
+    .dropDuplicates(["Customer ID"])
+    # Standardize column names (lowercase and underscores)
+    .toDF(*[col.strip().lower().replace(" ", "_") for col in bronze_df.columns])
+    # Handle missing values in satisfaction_level
+    .fillna({"satisfaction_level": "Unknown"})
+    # Convert discount_applied boolean to integer (1 / 0)
+    .withColumn("discount_applied_flag", F.when(F.col("discount_applied") == True, 1).otherwise(0))
+    # Enforce data validation constraints
+    .filter(F.col("total_spend") >= 0)
+)
+
+# 3. Save to Silver Delta Table
+silver_df.write.format("delta") \
+    .mode("overwrite") \
+        .saveAsTable("`e-commerce-prod`.silver.e_commerce_customer_silver")
